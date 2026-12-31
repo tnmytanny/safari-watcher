@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python test_check.py && python check.py
+      - run: python test_check.py && SKIP_MH=1 python check.py
         env:
           DAYS_AHEAD: ${{ vars.DAYS_AHEAD || '30' }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
@@ -28,8 +28,6 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           WA_PHONE: ${{ secrets.WA_PHONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
-          MH_PROXY_URL: ${{ secrets.MH_PROXY_URL }}
-          MH_PROXY_TOKEN: ${{ secrets.MH_PROXY_TOKEN }}
       - name: Save state
         if: always()
         run: |

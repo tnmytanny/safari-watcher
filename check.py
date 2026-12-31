@@ -315,7 +315,9 @@ def main(dry_run=False):
         (label, lambda l=label, p=p: mp_slots(l, p, [today] + dates)),
         (f"{label} Single", lambda l=label, p=p: mp_slots(f"{l} Single", p, days(1), seat="S")),  # opens D-1 2 PM
         (f"{label} Tatkal", lambda l=label, p=p: mp_slots(f"{l} Tatkal", p, days(2, 5, 7), page="searchNew.aspx")),  # D-7 11 AM
-    )] + [(label, lambda p=p, v=v, l=label: mh_slots(l, p, v, dates)) for label, p, v in MH_PARKS]
+    )]
+    if not os.environ.get("SKIP_MH"):  # set on GitHub: MH portal blocks non-Indian IPs and there is no relay now
+        jobs += [(label, lambda p=p, v=v, l=label: mh_slots(l, p, v, dates)) for label, p, v in MH_PARKS]
     cutoff = (today + dt.timedelta(days=DAYS_AHEAD)).isoformat()
     scraped, cells, failed = {}, {}, set()
     # each job has its own session; parallel because ~50 sequential requests to slow portals took ~2 min

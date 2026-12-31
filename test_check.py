@@ -72,3 +72,12 @@ mh[f"Tadoba Core|{D}|Moharli Gate (Core)|Morning"] = 1; run()
 rows = open(check.OBS_FILE).read().splitlines()
 assert rows[0].startswith("seen_ist") and rows[1].endswith('"Moharli Gate (Core)",Morning,WL,1'), rows
 print("observations ok")
+
+# SKIP_MH: MH portal is never contacted
+mh_calls = []
+check.mh_slots = lambda label, *a: mh_calls.append(label) or {}
+os.environ["SKIP_MH"] = "1"; run()
+assert mh_calls == [], mh_calls
+del os.environ["SKIP_MH"]; run()
+assert len(mh_calls) == len(check.MH_PARKS), mh_calls
+print("skip mh ok")
