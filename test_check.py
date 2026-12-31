@@ -29,6 +29,9 @@ print("ok")
 import datetime, os, tempfile
 import check
 
+os.environ.pop("MH_PROXY_URL", None)  # tests must never call the real relay
+real_mh_slots = check.mh_slots
+
 D = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 
 tmp = tempfile.mkdtemp()
@@ -73,11 +76,25 @@ rows = open(check.OBS_FILE).read().splitlines()
 assert rows[0].startswith("seen_ist") and rows[1].endswith('"Moharli Gate (Core)",Morning,WL,1'), rows
 print("observations ok")
 
-# SKIP_MH: MH portal is never contacted
-mh_calls = []
-check.mh_slots = lambda label, *a: mh_calls.append(label) or {}
-os.environ["SKIP_MH"] = "1"; run()
-assert mh_calls == [], mh_calls
-del os.environ["SKIP_MH"]; run()
-assert len(mh_calls) == len(check.MH_PARKS), mh_calls
-print("skip mh ok")
+# relay: one call serves all MH parks; a page it could not load fails only that park
+import json
+os.environ["MH_PROXY_URL"] = "https://relay.invalid"
+relay_calls = []
+
+
+def fake_relay(dates):
+    relay_calls.append(1)
+    pages = {f"{p}-{v}|{d.isoformat()}": json.dumps([MH.replace("14/11/2026", datetime.date.fromisoformat(D).strftime("%d/%m/%Y"))])
+             for _, p, v in check.MH_PARKS for d in dates}
+    pages[f"1-1|{dates[-1].isoformat()}"] = None
+    return pages
+
+
+check.mh_relay, check.mh_slots = fake_relay, real_mh_slots
+before = json.load(open(check.STATE_FILE))["cells"]
+run()
+after = json.load(open(check.STATE_FILE))["cells"]
+core = f"Tadoba Core|{D}|Moharli Gate (Core)|Morning"
+assert len(relay_calls) == 1 and after[core] == before[core] == 1, (relay_calls, after)  # failed park keeps last view
+assert after[f"Tadoba Buffer|{D}|Agarzari (Buffer)|Morning"] == "WL", after
+print("relay ok")

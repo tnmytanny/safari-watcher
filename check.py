@@ -120,15 +120,26 @@ def parse_mh(label, table):
     return out
 
 
-def mh_slots(label, park, vehicle, dates):
+def mh_relay(dates):
+    """All MH parks and dates in one call to the Mumbai relay (MH portal blocks non-Indian IPs).
+    No retry: relay time is metered and the next run is minutes away."""
+    q = urllib.parse.urlencode({"parks": ",".join(f"{p}-{v}" for _, p, v in MH_PARKS),
+                                "dates": ",".join(d.isoformat() for d in dates)})
+    return json.loads(fetch(urllib.request.build_opener(), f"{os.environ['MH_PROXY_URL']}?{q}",
+                            headers={"Authorization": f"Bearer {os.environ['MH_PROXY_TOKEN']}"}, tries=1))
+
+
+def mh_slots(label, park, vehicle, dates, relay=None):
+    """relay: future holding mh_relay() pages; without it the portal is called directly (Indian IP needed)."""
     opener = urllib.request.build_opener()
     out = {}
     for d in dates:
         iso = d.isoformat()
-        proxy = os.environ.get("MH_PROXY_URL")  # Mumbai relay: MH portal blocks non-Indian IPs
-        if proxy:
-            q = urllib.parse.urlencode({"token": os.environ["MH_PROXY_TOKEN"], "park": park, "vehicle": vehicle, "date": iso})
-            out.update(parse_mh(label, json.loads(fetch(opener, f"{proxy}?{q}"))[0]))
+        if relay:
+            page = relay.result()[f"{park}-{vehicle}|{iso}"]
+            if page is None:
+                raise RuntimeError(f"relay could not load {iso}")
+            out.update(parse_mh(label, json.loads(page)[0]))
             continue
         raw = fetch(opener, f"{MH_BASE}/Home/viewList/{park}/{vehicle}/{iso}/R",
                     {"cmbSanctuary": park, "cmbVehicle": vehicle, "txtDateBooking": iso, "booking_type": "R"},
@@ -315,13 +326,12 @@ def main(dry_run=False):
         (label, lambda l=label, p=p: mp_slots(l, p, [today] + dates)),
         (f"{label} Single", lambda l=label, p=p: mp_slots(f"{l} Single", p, days(1), seat="S")),  # opens D-1 2 PM
         (f"{label} Tatkal", lambda l=label, p=p: mp_slots(f"{l} Tatkal", p, days(2, 5, 7), page="searchNew.aspx")),  # D-7 11 AM
-    )]
-    if not os.environ.get("SKIP_MH"):  # set on GitHub: MH portal blocks non-Indian IPs and there is no relay now
-        jobs += [(label, lambda p=p, v=v, l=label: mh_slots(l, p, v, dates)) for label, p, v in MH_PARKS]
+    )] + [(label, lambda p=p, v=v, l=label: mh_slots(l, p, v, dates, relay)) for label, p, v in MH_PARKS]
     cutoff = (today + dt.timedelta(days=DAYS_AHEAD)).isoformat()
     scraped, cells, failed = {}, {}, set()
     # each job has its own session; parallel because ~50 sequential requests to slow portals took ~2 min
-    with ThreadPoolExecutor(len(jobs)) as pool:
+    with ThreadPoolExecutor(len(jobs) + 1) as pool:
+        relay = pool.submit(mh_relay, dates) if os.environ.get("MH_PROXY_URL") else None
         futures = [(label, pool.submit(job)) for label, job in jobs]
     for label, fut in futures:
         try:
